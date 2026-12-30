@@ -161,6 +161,10 @@ function init() {
   }
   document.addEventListener("fullscreenchange", () => state.renderer.resize());
   window.addEventListener("keydown", onKeyDown);
+  // browsers only start audio after a gesture, so unblock on the first one
+  const unblock = () => { state.audio.resume(); };
+  window.addEventListener("pointerdown", unblock, { once: true });
+  window.addEventListener("keydown", unblock, { once: true });
   ui.canvas.addEventListener("pointerdown", onPointerDown);
 
   ui.modeSeg.addEventListener("click", (event) => {
@@ -305,7 +309,7 @@ async function begin() {
   setStatus("preparing sound…");
 
   const audioOk = await state.audio.init();
-  if (audioOk) await state.audio.resume();
+  if (audioOk) state.audio.resume();   // never awaited: a suspended context can stay pending
   setStatus(audioOk ? "sound ready" : "no sound: " + state.audio.reason);
 
   if (!FORCE_SIM && !FORCE_DEMO) {
@@ -412,7 +416,15 @@ function showCameraError(err) {
     { label: "Retry", primary: true, onClick: () => { hideOverlay(); retryCamera(); } },
     { label: "Play without camera", onClick: () => { hideOverlay(); setStatus("camera off · pads clickable"); } },
   ]);
-  setStatus("camera: " + (name || kind || "unavailable"));
+  const friendly = {
+    NotAllowedError: "permission blocked",
+    SecurityError: "permission blocked",
+    NotFoundError: "no camera",
+    DevicesNotFoundError: "no camera",
+    NotReadableError: "camera busy",
+    TrackStartError: "camera busy",
+  }[name];
+  setStatus("camera: " + (friendly || kind || name || "unavailable"));
 }
 
 async function retryCamera() {
