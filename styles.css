@@ -179,6 +179,13 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 0 10px rgba(0, 235, 255, 0.7);
 }
 
+button.rec {
+  border-color: var(--pink);
+  color: #fff;
+  background: linear-gradient(180deg, #ff5fa8, #d4006a);
+  box-shadow: 0 0 18px rgba(255, 42, 148, 0.45);
+}
+
 .chip {
   font-size: 12px;
   font-weight: 700;
