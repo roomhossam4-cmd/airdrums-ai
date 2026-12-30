@@ -249,6 +249,13 @@ export class Renderer {
       { align: "right", bold: true, glow: 8 });
     this.text(state.backend, this.w - m, m + 36, 11, C.TEXT_DIM, { align: "right", alpha: 0.9 });
 
+    if (state.recording) {
+      const t = Math.max(0, Math.floor(state.recording));
+      const ss = t % 60;
+      this.text("● REC " + Math.floor(t / 60) + ":" + (ss < 10 ? "0" + ss : ss),
+        this.w - m, m + 56, 13, C.NEON_PINK, { align: "right", bold: true, glow: 10 });
+    }
+
     // mode and counters along the bottom of the play area
     const y = this.h - m - 6;
     const modeColor = state.mode === "practice" ? C.NEON_GREEN : C.NEON_PURPLE;

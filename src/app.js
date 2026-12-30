@@ -2,16 +2,17 @@
 // practice scoring and the canvas UI. The logic mirrors the Python app in
 // airdrums/app.py, module for module.
 
-import * as C from "./config.js?v=3";
-import { defaultPads, CoordMapper } from "./geometry.js?v=3";
-import { HandFilter } from "./hands.js?v=3";
-import { HitDetector } from "./hits.js?v=3";
-import { PracticeSession, PATTERNS } from "./practice.js?v=3";
-import { EffectSystem } from "./effects.js?v=3";
-import { DrumAudio } from "./audio.js?v=3";
-import { Renderer } from "./render.js?v=3";
-import { CalibrationFlow } from "./calibration.js?v=3";
-import { SimulatedHands } from "./simulate.js?v=3";
+import * as C from "./config.js?v=4";
+import { defaultPads, CoordMapper } from "./geometry.js?v=4";
+import { HandFilter } from "./hands.js?v=4";
+import { HitDetector } from "./hits.js?v=4";
+import { PracticeSession, PATTERNS } from "./practice.js?v=4";
+import { EffectSystem } from "./effects.js?v=4";
+import { DrumAudio } from "./audio.js?v=4";
+import { Renderer } from "./render.js?v=4";
+import { CalibrationFlow } from "./calibration.js?v=4";
+import { SimulatedHands } from "./simulate.js?v=4";
+import { Recorder, recordingSupported } from "./recorder.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,6 +37,7 @@ const ui = {
   vol: $("vol"),
   sens: $("sens"),
   soundBtn: $("soundBtn"),
+  recBtn: $("recBtn"),
 };
 
 const state = {
@@ -69,6 +71,8 @@ const state = {
   toastTimer: null,
   saveTimer: null,
   handsSeen: 0,
+  recorder: null,
+  recording: 0,
 };
 
 const params = new URLSearchParams(location.search);
@@ -269,6 +273,7 @@ function init() {
   ui.fsBtn.addEventListener("click", toggleFullscreen);
   ui.helpBtn.addEventListener("click", helpOverlay);
   if (ui.soundBtn) ui.soundBtn.addEventListener("click", soundOverlay);
+  if (ui.recBtn) ui.recBtn.addEventListener("click", toggleRecording);
   ui.vol.addEventListener("input", () => {
     state.settings.volume = Number(ui.vol.value) / 100;
     state.audio.setVolume(state.settings.volume);
@@ -360,6 +365,8 @@ function onKeyDown(event) {
     helpOverlay();
   } else if (key === "s" || key === "S") {
     soundOverlay();
+  } else if (key === "r" || key === "R") {
+    toggleRecording();
   } else if (key === "Escape") {
     if (!ui.overlay.classList.contains("hidden")) hideOverlay();
   }
@@ -697,6 +704,109 @@ function startCalibration() {
   toast("Calibration: hold both hands HIGH in the frame", 4000);
 }
 
+// ---------------------------------------------------------------- recording
+// The picture comes from the canvas and the sound from the drum engine's own
+// output, so the file carries exactly what he hears. No system audio capture,
+// which macOS Big Sur does not offer anyway.
+function formatClock(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m + ":" + (s < 10 ? "0" + s : String(s));
+}
+
+function renderRecordButton(seconds) {
+  if (!ui.recBtn) return;
+  if (seconds === null) {
+    ui.recBtn.textContent = "Record";
+    ui.recBtn.classList.remove("rec");
+    ui.recBtn.title = "Record the page with the drum sound";
+  } else {
+    ui.recBtn.textContent = "Stop ● " + formatClock(seconds);
+    ui.recBtn.classList.add("rec");
+    ui.recBtn.title = "Stop and save the recording";
+  }
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function recordingName(mimeType) {
+  const now = new Date();
+  const pad = (n) => (n < 10 ? "0" + n : String(n));
+  const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) +
+    "-" + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
+  const ext = mimeType.indexOf("mp4") >= 0 ? "mp4" : "webm";
+  return "airdrums-" + stamp + "." + ext;
+}
+
+async function startRecording() {
+  if (state.recorder && state.recorder.active) return false;
+  if (!recordingSupported()) {
+    toast("This browser cannot record the page. Chrome or Edge can.", 6000);
+    return false;
+  }
+  await state.audio.unlock();
+  const audioStream = state.audio.recordStream();
+  if (!state.audio.ready || !audioStream) {
+    toast("Sound is off, so the recording would be silent. Tap the sound button first.", 7000);
+  }
+  const recorder = new Recorder(ui.canvas, audioStream, {
+    fps: 30,
+    onTick: (seconds) => {
+      state.recording = seconds;
+      renderRecordButton(seconds);
+    },
+    onError: (message) => {
+      state.recorder = null;
+      state.recording = 0;
+      renderRecordButton(null);
+      toast("Recording stopped: " + message, 6000);
+    },
+    onStop: ({ blob, mimeType, seconds, bytes }) => {
+      state.recorder = null;
+      state.recording = 0;
+      renderRecordButton(null);
+      if (!blob || !bytes) {
+        toast("Nothing was recorded", 5000);
+        return;
+      }
+      const name = recordingName(mimeType);
+      downloadBlob(blob, name);
+      const mb = (bytes / (1024 * 1024)).toFixed(1);
+      toast("Saved " + name + " · " + formatClock(seconds) + " · " + mb + " MB", 7000);
+    },
+  });
+  if (!recorder.start()) {
+    state.recorder = null;
+    renderRecordButton(null);
+    return false;
+  }
+  state.recorder = recorder;
+  toast("Recording. Press R or Stop when you are done.", 4000);
+  return true;
+}
+
+function stopRecording() {
+  if (!state.recorder || !state.recorder.active) return false;
+  state.recorder.stop();
+  return true;
+}
+
+function toggleRecording() {
+  if (state.recorder && state.recorder.active) stopRecording();
+  else startRecording();
+}
+
 // ---------------------------------------------------------------- render
 function render(now) {
   const vr = currentVideoRect();
@@ -714,6 +824,7 @@ function render(now) {
     practice: state.mode === "practice" ? state.practice : null,
     countIn: state.practice ? state.practice.countIn(now) : 0,
     lastJudgment: state.lastJudgment,
+    recording: state.recorder && state.recorder.active ? state.recorder.seconds() : 0,
     hits: state.hitCount,
     calibration: state.calibration
       ? { instruction: state.calibration.instruction, progress: state.calibration.progress }
@@ -722,6 +833,6 @@ function render(now) {
 }
 
 // expose a small surface for automated checks
-window.__airdrums = { state, ui, startPractice, setMode, playHit, soundOverlay };
+window.__airdrums = { state, ui, startPractice, setMode, playHit, soundOverlay, startRecording, stopRecording };
 
 init();

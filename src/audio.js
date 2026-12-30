@@ -17,6 +17,7 @@ export class DrumAudio {
     this.master = null;
     this.compressor = null;
     this.analyser = null;
+    this.recordDest = null;
     this.buffers = {};
     this.volume = 0.8;
     this.ready = false;
@@ -144,6 +145,21 @@ export class DrumAudio {
       this.ready = false;
       this.emit();
       return false;
+    }
+  }
+
+  // The drum output as a MediaStream, for the in page recorder. The analyser
+  // already carries exactly what the speakers get, so recording taps it too.
+  recordStream() {
+    if (!this.ctx || !this.analyser) return null;
+    try {
+      if (!this.recordDest) {
+        this.recordDest = this.ctx.createMediaStreamDestination();
+        this.analyser.connect(this.recordDest);
+      }
+      return this.recordDest.stream;
+    } catch (err) {
+      return null;
     }
   }
 
