@@ -2,16 +2,16 @@
 // practice scoring and the canvas UI. The logic mirrors the Python app in
 // airdrums/app.py, module for module.
 
-import * as C from "./config.js";
-import { defaultPads, CoordMapper } from "./geometry.js";
-import { HandFilter } from "./hands.js";
-import { HitDetector } from "./hits.js";
-import { PracticeSession, PATTERNS } from "./practice.js";
-import { EffectSystem } from "./effects.js";
-import { DrumAudio } from "./audio.js";
-import { Renderer } from "./render.js";
-import { CalibrationFlow } from "./calibration.js";
-import { SimulatedHands } from "./simulate.js";
+import * as C from "./config.js?v=3";
+import { defaultPads, CoordMapper } from "./geometry.js?v=3";
+import { HandFilter } from "./hands.js?v=3";
+import { HitDetector } from "./hits.js?v=3";
+import { PracticeSession, PATTERNS } from "./practice.js?v=3";
+import { EffectSystem } from "./effects.js?v=3";
+import { DrumAudio } from "./audio.js?v=3";
+import { Renderer } from "./render.js?v=3";
+import { CalibrationFlow } from "./calibration.js?v=3";
+import { SimulatedHands } from "./simulate.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,6 +35,7 @@ const ui = {
   helpBtn: $("helpBtn"),
   vol: $("vol"),
   sens: $("sens"),
+  soundBtn: $("soundBtn"),
 };
 
 const state = {
@@ -130,6 +131,77 @@ function helpOverlay() {
   ], [{ label: "Back", primary: true, onClick: hideOverlay }]);
 }
 
+// ---------------------------------------------------------------- sound status
+// The button in the bar always says what the audio is doing, and clicking it
+// measures the real output, so a silent page can never be silent about why.
+function renderSoundChip(snap) {
+  if (!ui.soundBtn) return;
+  let label = "sound: " + snap.state;
+  let cls = "bad";
+  if (snap.reason) {
+    label = "sound: blocked";
+  } else if (snap.ready && snap.state === "running") {
+    label = "sound: on";
+    cls = "ok";
+  } else if (!snap.ready && snap.building) {
+    label = "sound: starting…";
+    cls = "warn";
+  } else if (!snap.ready) {
+    label = "sound: off — tap";
+    cls = "warn";
+  } else {
+    label = "sound: " + snap.state + " — tap";
+    cls = "warn";
+  }
+  ui.soundBtn.textContent = label;
+  ui.soundBtn.classList.remove("ok", "warn", "bad");
+  ui.soundBtn.classList.add(cls);
+  ui.soundBtn.title = "Sound status. Click to test the speakers and see what is blocking it.";
+}
+
+function soundOverlay() {
+  const s = state.audio.snapshot();
+  const peaks = Object.keys(s.bufferPeaks || {}).map((k) => s.bufferPeaks[k]);
+  const loudest = peaks.length ? Math.max.apply(null, peaks) : 0;
+  const lines = [
+    "Audio engine: " + s.state + (s.reason ? " — " + s.reason : ""),
+    "Sample rate: " + (s.sampleRate || "—") + " Hz · latency " +
+      Math.round((s.baseLatency || 0) * 1000) + " ms",
+    "Volume: " + Math.round(s.volume * 100) + "% · master gain " +
+      (s.masterGain === null ? "—" : s.masterGain.toFixed(2)),
+    "Kit: " + peaks.length + " drums × 3 layers · loudest " + loudest.toFixed(2) +
+      " · built in " + s.buildMs + " ms",
+  ];
+  if (s.lastTest) {
+    lines.push("Last test: output peak " + s.lastTest.peak.toFixed(2) +
+      " · rms " + s.lastTest.rms.toFixed(3) +
+      (s.lastTest.ok ? " · the page is making sound" : " · no signal reached the speakers"));
+  } else {
+    lines.push("Press Test sound: it plays a kick and measures what leaves the page.");
+  }
+  if (s.state === "suspended") {
+    lines.push("The browser has the audio paused. Test sound also turns it back on.");
+  }
+  if (s.lastTest && s.lastTest.ok) {
+    lines.push("If that peak is above zero and you still hear nothing, the muting is after the page: check the speaker icon on this browser tab (mute site), then the Mac's output device and volume in Control Center.");
+    lines.push("لو الأرقام دي فوق ومفيش صوت: التاب مكتوم أو صوت الماك رايح على جهاز تاني. بص على أيقونة السماعة في التاب، وبعدين على Control Center.");
+  }
+  showOverlay("Sound", lines, [
+    {
+      label: "Test sound",
+      primary: true,
+      onClick: async () => {
+        const result = await state.audio.test();
+        toast(result.ok
+          ? "Sound out: peak " + result.peak.toFixed(2)
+          : "No signal from the audio graph", 4000);
+        soundOverlay();
+      },
+    },
+    { label: "Close", onClick: hideOverlay },
+  ]);
+}
+
 // ---------------------------------------------------------------- setup
 function init() {
   state.mapper = new CoordMapper(state.settings.yTop, state.settings.yBottom);
@@ -161,10 +233,15 @@ function init() {
   }
   document.addEventListener("fullscreenchange", () => state.renderer.resize());
   window.addEventListener("keydown", onKeyDown);
-  // browsers only start audio after a gesture, so unblock on the first one
-  const unblock = () => { state.audio.resume(); };
-  window.addEventListener("pointerdown", unblock, { once: true });
-  window.addEventListener("keydown", unblock, { once: true });
+  // A browser only lets a page start audio inside a real gesture, and it may
+  // leave the context suspended at any point after that. So every gesture is
+  // a chance to get it running again, for as long as the page lives.
+  const unblock = () => { state.audio.unlock(); };
+  for (const type of ["pointerdown", "keydown", "touchstart", "click"]) {
+    window.addEventListener(type, unblock, { passive: true });
+  }
+  state.audio.on(renderSoundChip);
+  renderSoundChip(state.audio.snapshot());
   ui.canvas.addEventListener("pointerdown", onPointerDown);
 
   ui.modeSeg.addEventListener("click", (event) => {
@@ -191,6 +268,7 @@ function init() {
   });
   ui.fsBtn.addEventListener("click", toggleFullscreen);
   ui.helpBtn.addEventListener("click", helpOverlay);
+  if (ui.soundBtn) ui.soundBtn.addEventListener("click", soundOverlay);
   ui.vol.addEventListener("input", () => {
     state.settings.volume = Number(ui.vol.value) / 100;
     state.audio.setVolume(state.settings.volume);
@@ -280,6 +358,8 @@ function onKeyDown(event) {
     startCalibration();
   } else if (key === "?" || key === "/") {
     helpOverlay();
+  } else if (key === "s" || key === "S") {
+    soundOverlay();
   } else if (key === "Escape") {
     if (!ui.overlay.classList.contains("hidden")) hideOverlay();
   }
@@ -308,9 +388,13 @@ async function begin() {
   hideOverlay();
   setStatus("preparing sound…");
 
-  const audioOk = await state.audio.init();
-  if (audioOk) state.audio.resume();   // never awaited: a suspended context can stay pending
-  setStatus(audioOk ? "sound ready" : "no sound: " + state.audio.reason);
+  const audioOk = await state.audio.ensure();
+  const running = await state.audio.unlock();
+  renderSoundChip(state.audio.snapshot());
+  setStatus(audioOk
+    ? (running ? "sound ready" : "sound is paused — tap the sound button")
+    : "no sound: " + state.audio.reason);
+  if (!running) toast("Sound is off. Tap the sound button to turn it on.", 6000);
 
   if (!FORCE_SIM && !FORCE_DEMO) {
     setStatus("waiting for camera…");
@@ -638,6 +722,6 @@ function render(now) {
 }
 
 // expose a small surface for automated checks
-window.__airdrums = { state, ui, startPractice, setMode, playHit };
+window.__airdrums = { state, ui, startPractice, setMode, playHit, soundOverlay };
 
 init();
