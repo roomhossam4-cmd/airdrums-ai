@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#03040a" />
+<meta name="description" content="AirDrums AI: play a neon drum kit in the air with your webcam. Hand tracking runs in the browser, nothing is uploaded." />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>AirDrums AI — air drums with your webcam</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23090b14'/%3E%3Ccircle cx='32' cy='32' r='17' fill='none' stroke='%2300ebff' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff2a94'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<div id="app">
+  <div id="stageWrap">
+    <canvas id="stage"></canvas>
+    <video id="cam" playsinline autoplay muted></video>
+
+    <div id="overlay" class="overlay hidden">
+      <div id="overlayCard" class="card">
+        <h1 id="overlayTitle">AirDrums AI</h1>
+        <div id="overlayText"></div>
+        <div id="overlayActions" class="actions"></div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <div id="bar">
+    <div class="barRow">
+      <div id="modeSeg" class="seg">
+        <button type="button" data-mode="free" class="on">Free play</button>
+        <button type="button" data-mode="practice">Practice</button>
+      </div>
+      <select id="patternSel" class="hidden" aria-label="Exercise"></select>
+      <button id="startBtn" type="button" class="hidden">Start</button>
+      <span class="spacer"></span>
+      <button id="calBtn" type="button" title="Calibrate how high and low your hands reach">Calibrate</button>
+      <button id="lmBtn" type="button" title="Show or hide hand landmarks">Landmarks</button>
+      <button id="mirrorBtn" type="button" title="Mirror the camera">Mirror</button>
+      <button id="fsBtn" type="button" title="Fullscreen">Fullscreen</button>
+      <button id="helpBtn" type="button" title="Controls">?</button>
+    </div>
+    <div class="barRow">
+      <label class="slider"><span>Volume</span><input id="vol" type="range" min="0" max="100" step="1" value="80" /></label>
+      <label class="slider"><span>Sensitivity</span><input id="sens" type="range" min="0" max="100" step="1" value="50" /></label>
+      <span id="status" class="status">camera: idle</span>
+    </div>
+  </div>
+</div>
+<script type="module" src="./src/app.js"></script>
+</body>
+</html>
